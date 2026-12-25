@@ -1,0 +1,13 @@
+{
+  "id": "rw.socdforpad",
+  "name": "SOCD for Pad",
+  "version": "0.1.0",
+  "authors": "Local test",
+  "description": "반대 방향을 누르면 나중에 누른 쪽이 우선합니다. 가상 스틱 사용자는 리믹스에서 원래 이동 키를 지정하세요.<LINE><LINE>Last input wins for opposite directions during gameplay. In Remix, set your virtual stick's source keys or turn off virtual stick mode for separate pad buttons.",
+  "tags": [
+    "Tools"
+  ],
+  "requirements": [],
+  "requirements_names": [],
+  "checksum_override_version": false
+}

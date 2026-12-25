@@ -1,0 +1,17 @@
+## SOCD for Pad - local Virtual Controller preset
+virtualStick = true
+player = 1
+horizontal = true
+vertical = true
+overlay = true
+left = Comma
+right = Semicolon
+up = L
+down = Period
+left2 = V
+right2 = B
+up2 = None
+down2 = None
+downLeft = None
+downRight = Slash
+hangulDownLeft = true
