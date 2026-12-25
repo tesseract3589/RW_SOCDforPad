@@ -1,9 +1,9 @@
 {
   "id": "rw.socdforpad",
   "name": "SOCD for Pad",
-  "version": "0.1.0",
-  "authors": "Local test",
-  "description": "반대 방향을 누르면 나중에 누른 쪽이 우선합니다. 가상 스틱 사용자는 리믹스에서 원래 이동 키를 지정하세요.<LINE><LINE>Last input wins for opposite directions during gameplay. In Remix, set your virtual stick's source keys or turn off virtual stick mode for separate pad buttons.",
+  "version": "0.3.0",
+  "authors": "tesseract3589",
+  "description": "반대 방향을 함께 누르면 나중에 누른 쪽이 우선합니다. Windows용 Virtual Controller의 vXbox 360과 vJoy 이동 키를 자동으로 감지합니다. 리믹스의 출력 장치 탭에서 모델과 번호를 직접 지정할 수 있습니다.<LINE><LINE>Last input wins for opposing directions. Automatically reads Virtual Controller vXbox 360 and vJoy movement keys on Windows. Choose a model and output number in Remix if needed.",
   "tags": [
     "Tools"
   ],

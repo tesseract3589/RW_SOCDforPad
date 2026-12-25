@@ -23,6 +23,17 @@ namespace SOCDforPad
             }
         }
 
+        // vJoy exposes generic axes. Learn the game's sign from an unopposed
+        // direction before applying priority, including inverted DirectInput Y.
+        internal Pair Orient(float original, ref int sign)
+        {
+            if (sign == 0 && HasNegative != HasPositive && Math.Abs(original) > 0.5f)
+                sign = (original > 0f) == HasPositive ? 1 : -1;
+            if (sign >= 0) return this;
+            return new Pair { HasNegative = HasPositive, HasPositive = HasNegative,
+                Negative = Positive, Positive = Negative };
+        }
+
         internal float Resolve(float original, ref bool recovering)
         {
             if (HasNegative && HasPositive)

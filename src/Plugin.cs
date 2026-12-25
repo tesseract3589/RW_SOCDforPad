@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using BepInEx;
 using UnityEngine;
@@ -7,10 +8,10 @@ using Setup = Options.ControlSetup;
 
 namespace SOCDforPad
 {
-    [BepInPlugin("rw.socdforpad", "SOCD for Pad", "0.1.0")]
+    [BepInPlugin("rw.socdforpad", "SOCD for Pad", "0.3.0")]
     public sealed class Plugin : BaseUnityPlugin
     {
-        public enum Source { VirtualKeys, PadButtons }
+        public enum Source { VirtualKeys, PadButtons, VirtualController }
         internal const int Hangul = -21;
         private static readonly Func<int, bool> Held = IsKeyDown;
         private Source source;
@@ -29,6 +30,13 @@ namespace SOCDforPad
         private const string Id = "rw.socdforpad";
         private PadOptions options;
         private bool dirty;
+        private ProfileMonitor profiles;
+        private bool reconnect, listening;
+        private StickProfile selected;
+        private readonly int[] polarity = new int[2];
+        private readonly bool[] usedButtons = new bool[2];
+        private string status;
+        private FieldInfo meadowChat;
 
         private void OnEnable()
         {
@@ -64,7 +72,34 @@ namespace SOCDforPad
         private void PostInit(On.RainWorld.orig_PostModsInit orig, RainWorld self)
         {
             orig(self);
-            if (options != null) Configure();
+            if (options == null) return;
+            if (ModManager.ActiveMods.Exists(m => m.id == "henpemaz_rainmeadow"))
+            {
+                // No assembly reference: the mod must also load without Rain Meadow.
+                foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (assembly.GetName().Name != "Rain Meadow") continue;
+                    Type chat = assembly.GetType("RainMeadow.ChatTextBox", false);
+                    if (chat == null) break;
+                    FieldInfo field = chat.GetField("blockInput", BindingFlags.Public | BindingFlags.Static);
+                    if (field != null && field.FieldType == typeof(bool)) meadowChat = field;
+                    break;
+                }
+                if (meadowChat == null) Logger.LogWarning("Rain Meadow chat guard unavailable on this version.");
+                else Logger.LogInfo("Rain Meadow chat guard ready.");
+            }
+            if (!listening && ReInput.isReady)
+            {
+                ReInput.ControllerConnectedEvent += ControllerChanged;
+                ReInput.ControllerDisconnectedEvent += ControllerChanged;
+                listening = true;
+            }
+            Configure();
+        }
+
+        private void ControllerChanged(ControllerStatusChangedEventArgs args)
+        {
+            if (args.controllerType == ControllerType.Joystick) reconnect = true;
         }
 
         private void MarkDirty() { dirty = true; }
@@ -73,9 +108,12 @@ namespace SOCDforPad
         {
             ResetInput();
             failed = dirty = false;
+            profiles = null;
+            reconnect = false;
             try
             {
-                source = options.VirtualStick.Value ? Source.VirtualKeys : Source.PadButtons;
+                bool automatic = options.VirtualStick.Value && options.AutoProfile.Value;
+                source = options.VirtualStick.Value && !automatic ? Source.VirtualKeys : Source.PadButtons;
                 slot = options.Slot.Value - 1;
                 show = options.Overlay.Value;
                 enabledAxis[0] = options.Horizontal.Value;
@@ -83,13 +121,49 @@ namespace SOCDforPad
                 for (int a = 0; a < 2; a++)
                     axes[a] = source == Source.VirtualKeys && enabledAxis[a]
                         ? options.Axis(a) : new KeyAxis(new int[0], new int[0]);
-                Logger.LogInfo("Ready for P" + (slot + 1) + " / " + source);
+                status = source.ToString();
+                if (automatic && Application.platform == RuntimePlatform.WindowsPlayer)
+                {
+                    profiles = new ProfileMonitor(options.Output.Value, options.JoyOutput.Value, ProfileMonitor.DefaultPaths());
+                    RefreshProfile(true);
+                }
+                Logger.LogInfo("Ready for P" + (slot + 1) + " / " + status);
             }
             catch (Exception ex) { Fail(ex); }
         }
 
+        private void RefreshProfile(bool force)
+        {
+            if (profiles == null) return;
+            string before = profiles.Error;
+            bool changed = profiles.Refresh(Time.realtimeSinceStartup, force);
+            if (profiles.Error != before && profiles.Error != null)
+                Logger.LogWarning("Virtual Controller / " + profiles.Error + " Retrying.");
+            if (!changed) return;
+
+            ResetInput();
+            if (profiles.Current == null)
+            {
+                source = Source.PadButtons;
+                status = source.ToString();
+                Logger.LogInfo("Virtual Controller profile removed. Using pad buttons.");
+                return;
+            }
+            source = Source.VirtualController;
+            status = profiles.Current.Xbox.Label + " / " + profiles.Current.Joy.Label;
+            Logger.LogInfo("Updated movement bindings / " + status);
+        }
+
         private void Detach()
         {
+            meadowChat = null;
+            if (listening)
+            {
+                ReInput.ControllerConnectedEvent -= ControllerChanged;
+                ReInput.ControllerDisconnectedEvent -= ControllerChanged;
+                listening = false;
+            }
+            profiles = null;
             if (options != null) options.OnConfigChanged -= MarkDirty;
             options = null;
             ResetInput();
@@ -103,14 +177,14 @@ namespace SOCDforPad
             orig(self, mods);
         }
 
-        // Unity 2020 has no KeyCode for VK_HANGUL. Read only the down bit,
-        // never the IME toggle. Only reached for a configured Hangul direction.
+        // Virtual Controller stores Windows VKs, including VK_HANGUL. Only query
+        // bound movement keys during focused gameplay. Ignore toggle bits.
         [DllImport("user32.dll")]
         private static extern short GetKeyState(int virtualKey);
         private static bool IsKeyDown(int key)
         {
-            if (key == Hangul)
-                return Application.platform == RuntimePlatform.WindowsPlayer && GetKeyState(0x15) < 0;
+            if (key < 0)
+                return Application.platform == RuntimePlatform.WindowsPlayer && GetKeyState(-key) < 0;
             return Input.GetKey((KeyCode)key);
         }
 
@@ -137,11 +211,14 @@ namespace SOCDforPad
             if (device == null && game == null) return;
             device = null;
             game = null;
+            selected = null;
             sampled = observed = -1;
             for (int i = 0; i < 2; i++)
             {
                 axes[i].Reset();
                 recovering[i] = false;
+                usedButtons[i] = false;
+                polarity[i] = 0;
                 seen[i] = new Pair();
                 raw[i] = result[i] = 0f;
             }
@@ -150,6 +227,7 @@ namespace SOCDforPad
         private void OnApplicationFocus(bool focused)
         {
             if (!focused) ResetInput();
+            else reconnect = true;
         }
 
         private static Setup FindSetup(int player)
@@ -168,7 +246,9 @@ namespace SOCDforPad
             target = null;
             try
             {
-                if (options != null && !failed && !dirty && category == 0 && player == slot) target = FindSetup(player);
+                // Meadow's Arena may remap player to P1 inside orig. Match the
+                // actual ControlSetup in ReadAxis, regardless of hook order.
+                if (options != null && !failed && !dirty && category == 0) target = FindSetup(slot);
                 return orig(category, player);
             }
             finally { target = previous; }
@@ -181,7 +261,8 @@ namespace SOCDforPad
                 : rw.processManager.currentMainLoop as RainWorldGame;
             Joystick pad = setup == null ? null : setup.GetActiveController() as Joystick;
             if (current == null || current.GamePaused || !Application.isFocused || pad == null
-                || !pad.isConnected || !pad.enabled || !setup.GetActive())
+                || !pad.isConnected || !pad.enabled || !setup.GetActive()
+                || (meadowChat != null && (bool)meadowChat.GetValue(null)))
             {
                 ResetInput();
                 return false;
@@ -191,8 +272,18 @@ namespace SOCDforPad
                 ResetInput();
                 device = pad;
                 game = current;
+                if (source == Source.VirtualController)
+                {
+                    selected = profiles.Current.Select(options.Model.Value, pad.name, pad.hardwareName,
+                        setup.GetActivePreset() == Options.ControlSetup.Preset.XBox);
+                    if (selected != null)
+                    {
+                        for (int a = 0; a < 2; a++) axes[a] = selected.Axis(a);
+                        status = selected.Label;
+                    }
+                }
             }
-            if (source == Source.VirtualKeys && sampled != Time.frameCount)
+            if (UseKeys && sampled != Time.frameCount)
             {
                 sampled = Time.frameCount;
                 for (int a = 0; a < 2; a++)
@@ -200,10 +291,15 @@ namespace SOCDforPad
                     if (!enabledAxis[a]) continue;
                     axes[a].Sample(Held);
                     Pair pair = axes[a].Held;
-                    if (!pair.HasNegative && !pair.HasPositive) recovering[a] = false;
+                    if (!usedButtons[a] && !pair.HasNegative && !pair.HasPositive) recovering[a] = false;
                 }
             }
             return true;
+        }
+
+        private bool UseKeys
+        {
+            get { return source == Source.VirtualKeys || selected != null; }
         }
 
         // Catch direction changes between Rain World simulation ticks.
@@ -212,7 +308,13 @@ namespace SOCDforPad
             if (!installed || options == null) return;
             if (dirty) Configure();
             if (failed) return;
-            try { Prepare(FindSetup(slot)); }
+            try
+            {
+                if (reconnect) ResetInput();
+                RefreshProfile(reconnect);
+                reconnect = false;
+                Prepare(FindSetup(slot));
+            }
             catch (Exception ex) { Fail(ex); }
         }
 
@@ -246,9 +348,23 @@ namespace SOCDforPad
             {
                 if (!Prepare(self)) return input;
                 int a = action - 1;
-                Pair pair = !enabledAxis[a] ? new Pair() : source == Source.VirtualKeys
-                    ? axes[a].Held : ReadPad(self, device, action);
-                float output = pair.Resolve(input, ref recovering[a]);
+                Pair pair = new Pair();
+                if (enabledAxis[a] && source != Source.VirtualKeys)
+                    pair = ReadPad(self, device, action);
+                bool buttons = pair.HasNegative || pair.HasPositive;
+                if (buttons != usedButtons[a]) recovering[a] = false;
+                usedButtons[a] = buttons;
+                bool oriented = true;
+                if (enabledAxis[a] && !buttons && UseKeys)
+                {
+                    pair = axes[a].Held;
+                    if (selected != null && selected.IsJoy)
+                    {
+                        pair = pair.Orient(input, ref polarity[a]);
+                        oriented = polarity[a] != 0;
+                    }
+                }
+                float output = oriented ? pair.Resolve(input, ref recovering[a]) : input;
                 seen[a] = pair;
                 raw[a] = input;
                 result[a] = output;
@@ -262,7 +378,8 @@ namespace SOCDforPad
         {
             if (!installed || failed || !show || game == null || game.GamePaused ||
                 observed < 0 || Time.frameCount - observed > 5 || Event.current.type != EventType.Repaint) return;
-            GUI.Box(new Rect(12, 12, 310, 74), "SOCD for Pad   P" + (slot + 1) + "   " + source);
+            string active = UseKeys ? status : "PadButtons";
+            GUI.Box(new Rect(12, 12, 330, 74), "SOCD for Pad   P" + (slot + 1) + "   " + active);
             for (int a = 0; a < 2; a++)
             {
                 string state = (seen[a].HasNegative ? (a == 0 ? "L" : "D") : "-")

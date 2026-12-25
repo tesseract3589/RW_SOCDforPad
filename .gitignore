@@ -1,0 +1,2 @@
+# Upload packaged builds as GitHub Release assets.
+/dist/SOCD-for-Pad-v*.zip

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Rain World',
-    [string]$OutputRoot
+    [string]$OutputRoot,
+    [switch]$Package
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -21,11 +22,12 @@ $refs = foreach ($item in $lib) {
     "/reference:$item"
 }
 $core = Join-Path $PSScriptRoot 'src\LastWin.cs'
+$profileSource = Join-Path $PSScriptRoot 'src\VirtualController.cs'
 $plugin = Join-Path $PSScriptRoot 'src\Plugin.cs'
 $tests = Join-Path $PSScriptRoot 'tests\Tests.cs'
 $testExe = Join-Path ([IO.Path]::GetTempPath()) ("LastWinTests-" + [guid]::NewGuid().ToString('N') + ".exe")
 try {
-    & $compiler /nologo /noconfig /optimize+ /target:exe "/out:$testExe" $core $tests
+    & $compiler /nologo /noconfig /reference:System.dll /optimize+ /target:exe "/out:$testExe" $core $profileSource $tests
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile tests.' }
     & $testExe
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
@@ -35,13 +37,41 @@ try {
 
 $flags = @('/noconfig','/nologo','/nostdlib+','/target:library','/optimize+','/platform:anycpu')
 if (!$OutputRoot) { $OutputRoot = Join-Path $PSScriptRoot 'dist' }
+$OutputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 $mod = Join-Path $OutputRoot 'socdforpad'
 $plugins = Join-Path $mod 'plugins'
 [void][IO.Directory]::CreateDirectory($plugins)
 $dll = Join-Path $plugins 'SOCDforPad.dll'
 $ui = Join-Path $PSScriptRoot 'src\PadOptions.cs'
-& $compiler @flags @refs /codepage:65001 "/out:$dll" $core $plugin $ui
+& $compiler @flags @refs /codepage:65001 "/out:$dll" $core $profileSource $plugin $ui
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile plugin.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'modinfo.json') -Destination $mod -Force
 Write-Host "Built SOCD for Pad in $mod"
+if ($Package) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $info = Get-Content -LiteralPath (Join-Path $mod 'modinfo.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($info.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version number.' }
+    if (!(Select-String -LiteralPath $plugin -SimpleMatch -Pattern ('[BepInPlugin("{0}", "{1}", "{2}")]' -f $info.id,$info.name,$info.version) -Quiet)) {
+        throw 'The plugin and modinfo.json must use the same ID, name, and version.'
+    }
+    $archive = Join-Path $OutputRoot ("SOCD-for-Pad-v" + $info.version + '.zip')
+    # Only ship public mod files, even if other files are present in the staging directory.
+    $entries = [ordered]@{
+        'socdforpad/modinfo.json' = (Join-Path $mod 'modinfo.json')
+        'socdforpad/plugins/SOCDforPad.dll' = $dll
+        'socdforpad/LICENSE.txt' = (Join-Path $PSScriptRoot 'LICENSE')
+    }
+    $stream = [IO.File]::Open($archive, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+    try {
+        $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            foreach ($entry in $entries.GetEnumerator()) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $entry.Value, $entry.Key)
+            }
+        } finally { $zip.Dispose() }
+    } finally { $stream.Dispose() }
+    Write-Host "Release archive $archive"
+    Write-Host "SHA256 $((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash)"
+}
 Write-Host 'No files were installed in the game directory.'
