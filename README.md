@@ -1,4 +1,7 @@
-# SOCD for Pad
+# Rain World mod - SOCD for Pad
+
+**이 프로젝트의 코드와 아키텍쳐는 AI를 사용하여 만들었습니다.**
+**The code and project architecture was made by AI.**
 
 **Rain World에서 반대 방향을 함께 누르면 나중에 누른 방향이 우선합니다.** 나중에 누른 키를 떼면 계속 누르고 있던 방향으로 돌아갑니다. 이 방식을 Last Win SOCD라고 합니다.
 
