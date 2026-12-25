@@ -6,6 +6,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$thumbnail = Get-Item -LiteralPath (Join-Path $PSScriptRoot 'thumbnail.png')
+if ($thumbnail.Length -ge 1000000) { throw 'thumbnail.png must be under 1,000,000 bytes.' }
+Add-Type -AssemblyName System.Drawing
+$image = [System.Drawing.Image]::FromFile($thumbnail.FullName)
+try {
+    $ratio = $image.Height / $image.Width
+    if ($image.RawFormat.Guid -ne [System.Drawing.Imaging.ImageFormat]::Png.Guid -or
+        $ratio -lt 0.5616 -or $ratio -gt 0.5634) { throw 'Expected a 16:9 PNG thumbnail.' }
+} finally { $image.Dispose() }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler)) { throw "Missing C# compiler at $compiler" }
 $managed = Join-Path $GameDir 'RainWorld_Data\Managed'
@@ -46,7 +55,8 @@ $ui = Join-Path $PSScriptRoot 'src\PadOptions.cs'
 & $compiler @flags @refs /codepage:65001 "/out:$dll" $core $profileSource $plugin $ui
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile plugin.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'modinfo.json') -Destination $mod -Force
-Write-Host "Built SOCD for Pad in $mod"
+Copy-Item -LiteralPath $thumbnail.FullName -Destination $mod -Force
+Write-Host "Built SOCD for Virtual Controller in $mod"
 if ($Package) {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -55,10 +65,11 @@ if ($Package) {
     if (!(Select-String -LiteralPath $plugin -SimpleMatch -Pattern ('[BepInPlugin("{0}", "{1}", "{2}")]' -f $info.id,$info.name,$info.version) -Quiet)) {
         throw 'The plugin and modinfo.json must use the same ID, name, and version.'
     }
-    $archive = Join-Path $OutputRoot ("SOCD-for-Pad-v" + $info.version + '.zip')
+    $archive = Join-Path $OutputRoot ("SOCD-for-Virtual-Controller-v" + $info.version + '.zip')
     # Only ship public mod files, even if other files are present in the staging directory.
     $entries = [ordered]@{
         'socdforpad/modinfo.json' = (Join-Path $mod 'modinfo.json')
+        'socdforpad/thumbnail.png' = (Join-Path $mod 'thumbnail.png')
         'socdforpad/plugins/SOCDforPad.dll' = $dll
         'socdforpad/LICENSE.txt' = (Join-Path $PSScriptRoot 'LICENSE')
     }

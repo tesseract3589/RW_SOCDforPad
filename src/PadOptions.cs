@@ -6,7 +6,7 @@ namespace SOCDforPad
 {
     internal sealed class PadOptions : OptionInterface
     {
-        internal readonly Configurable<bool> VirtualStick, AutoProfile, Horizontal, Vertical, Overlay, HangulLeft;
+        internal readonly Configurable<bool> VirtualStick, AutoProfile, Horizontal, Vertical, UiDisplay, HangulLeft;
         internal readonly Configurable<int> Slot, Output, JoyOutput;
         internal readonly Configurable<string> Model;
         private readonly Configurable<KeyCode>[] keys = new Configurable<KeyCode>[10];
@@ -25,7 +25,8 @@ namespace SOCDforPad
             Slot = config.Bind("player", 1, new ConfigAcceptableRange<int>(1, 4));
             Horizontal = config.Bind("horizontal", true);
             Vertical = config.Bind("vertical", true);
-            Overlay = config.Bind("overlay", false);
+            // Old test profiles enabled "overlay". Require a fresh opt-in for the HUD.
+            UiDisplay = config.Bind("uiDisplay", false);
             HangulLeft = config.Bind("hangulDownLeft", false);
             string[] names = { "left", "right", "up", "down", "left2", "right2",
                 "up2", "down2", "downLeft", "downRight" };
@@ -61,14 +62,14 @@ namespace SOCDforPad
             OpTab devices = new OpTab(this, T("출력 장치", "Devices"));
             Tabs = new OpTab[] { tab, devices };
             AddDevices(devices);
-            tab.AddItems(Text(24, 553, 355, "SOCD for Pad", Mint, true),
+            tab.AddItems(Text(24, 553, 355, "SOCD for Virtual Controller", Mint, true),
                 Text(389, 553, 110, T("플레이어", "Player"), Light),
                 new OpUpdown(Slot, new Vector2(494, 553), 80));
             Toggle(tab, VirtualStick, 24, 513, 554, T("가상 스틱 사용 (끄면 패드 버튼만 사용)", "Virtual stick (turn off for pad buttons only)"));
             Toggle(tab, AutoProfile, 24, 473, 550, T("Virtual Controller 프로필 자동 감지", "Auto-detect Virtual Controller profile"));
             Toggle(tab, Horizontal, 24, 424, 165, T("좌우 우선", "Left / Right"));
             Toggle(tab, Vertical, 207, 424, 161, T("상하 우선", "Up / Down"));
-            Toggle(tab, Overlay, 391, 424, 198, T("입력 표시", "Show input"));
+            Toggle(tab, UiDisplay, 391, 424, 198, "UI display");
             tab.AddItems(Text(24, 375, 192, T("수동 설정", "Manual mode"), Mint),
                 Text(218, 375, 165, T("기본 키", "Primary key"), Mint),
                 Text(409, 375, 168, T("추가 키", "Extra key"), Mint));

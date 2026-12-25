@@ -8,7 +8,7 @@ using Setup = Options.ControlSetup;
 
 namespace SOCDforPad
 {
-    [BepInPlugin("rw.socdforpad", "SOCD for Pad", "0.3.0")]
+    [BepInPlugin("rw.socdforpad", "SOCD for Virtual Controller", "0.3.1")]
     public sealed class Plugin : BaseUnityPlugin
     {
         public enum Source { VirtualKeys, PadButtons, VirtualController }
@@ -16,7 +16,7 @@ namespace SOCDforPad
         private static readonly Func<int, bool> Held = IsKeyDown;
         private Source source;
         private int slot;
-        private bool show, installed, failed;
+        private bool installed, failed;
         private readonly bool[] enabledAxis = new bool[2];
         private readonly bool[] recovering = new bool[2];
         private readonly KeyAxis[] axes = new KeyAxis[2];
@@ -59,7 +59,7 @@ namespace SOCDforPad
                 PadOptions next = new PadOptions();
                 if (!MachineConnector.SetRegisteredOI(Id, next))
                 {
-                    Logger.LogWarning("Remix did not register SOCD for Pad.");
+                    Logger.LogWarning("Remix did not register SOCD for Virtual Controller.");
                     return;
                 }
                 options = next;
@@ -115,7 +115,6 @@ namespace SOCDforPad
                 bool automatic = options.VirtualStick.Value && options.AutoProfile.Value;
                 source = options.VirtualStick.Value && !automatic ? Source.VirtualKeys : Source.PadButtons;
                 slot = options.Slot.Value - 1;
-                show = options.Overlay.Value;
                 enabledAxis[0] = options.Horizontal.Value;
                 enabledAxis[1] = options.Vertical.Value;
                 for (int a = 0; a < 2; a++)
@@ -365,10 +364,13 @@ namespace SOCDforPad
                     }
                 }
                 float output = oriented ? pair.Resolve(input, ref recovering[a]) : input;
-                seen[a] = pair;
-                raw[a] = input;
-                result[a] = output;
-                observed = Time.frameCount;
+                if (options.UiDisplay.Value)
+                {
+                    seen[a] = pair;
+                    raw[a] = input;
+                    result[a] = output;
+                    observed = Time.frameCount;
+                }
                 return output;
             }
             catch (Exception ex) { Fail(ex); return input; }
@@ -376,10 +378,13 @@ namespace SOCDforPad
 
         private void OnGUI()
         {
-            if (!installed || failed || !show || game == null || game.GamePaused ||
+            if (!installed || failed || dirty || options == null || !options.UiDisplay.Value ||
+                game == null || game.GamePaused || !Application.isFocused ||
                 observed < 0 || Time.frameCount - observed > 5 || Event.current.type != EventType.Repaint) return;
             string active = UseKeys ? status : "PadButtons";
-            GUI.Box(new Rect(12, 12, 330, 74), "SOCD for Pad   P" + (slot + 1) + "   " + active);
+            string title = "SOCD for Virtual Controller   P" + (slot + 1) + "   " + active;
+            float width = Mathf.Max(330f, GUI.skin.box.CalcSize(new GUIContent(title)).x + 20f);
+            GUI.Box(new Rect(12, 12, width, 74), title);
             for (int a = 0; a < 2; a++)
             {
                 string state = (seen[a].HasNegative ? (a == 0 ? "L" : "D") : "-")

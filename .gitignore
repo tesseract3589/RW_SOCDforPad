@@ -1,2 +1,3 @@
 # Upload packaged builds as GitHub Release assets.
 /dist/SOCD-for-Pad-v*.zip
+/dist/SOCD-for-Virtual-Controller-v*.zip

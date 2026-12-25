@@ -1,4 +1,4 @@
-## SOCD for Pad - local Virtual Controller preset
+## SOCD for Virtual Controller - local Virtual Controller preset
 virtualStick = true
 autoProfile = true
 vXbox = 0
@@ -7,7 +7,7 @@ padModel = Auto
 player = 1
 horizontal = true
 vertical = true
-overlay = true
+uiDisplay = false
 left = Comma
 right = Semicolon
 up = L
